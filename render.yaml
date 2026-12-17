@@ -6,3 +6,6 @@ services:
     buildCommand: ""
     startCommand: node server.js
     healthCheckPath: /api/health
+    envVars:
+      - key: INVITE_TOKEN
+        generateValue: true

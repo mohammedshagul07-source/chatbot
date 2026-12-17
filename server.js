@@ -88,7 +88,8 @@ const server = http.createServer(async (req, res) => {
       const input = await bodyJson(req);
       const text = String(input.text || '').trim().slice(0, 2000);
       if (!text) return sendJson(res, 400, { error: 'Message cannot be empty.' });
-      const message = { id: crypto.randomUUID(), sender: 'you', text, time: new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) };
+      const sender = input.sender === 'partner' ? 'partner' : 'you';
+      const message = { id: crypto.randomUUID(), sender, text, time: new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) };
       roomMessages(room).push(message);
       broadcast(room, message);
       return sendJson(res, 201, { message });

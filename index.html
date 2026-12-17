@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f7f7fb" />
+    <title>Hushline — private space</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div class="access-gate" id="accessGate"><div class="access-card"><div class="access-mark">⌁</div><h1>Private room</h1><p id="accessMessage">This room opens only from a private invite link.</p><small>Ask the room owner for the complete link.</small></div></div>
+    <main class="app-shell">
+      <aside class="sidebar" aria-label="Hushline navigation">
+        <div class="brand"><span class="brand-mark">h</span><span>hushline</span></div>
+        <div class="privacy-card">
+          <span class="lock-icon">⌁</span>
+          <div><strong>Private by design</strong><small>Nothing public. Just us.</small></div>
+        </div>
+        <nav>
+          <button class="nav-item active"><span>✦</span> Messages <b>2</b></button>
+          <button class="nav-item"><span>◷</span> Saved notes</button>
+          <button class="nav-item"><span>⚙</span> Settings</button>
+        </nav>
+        <div class="sidebar-bottom"><div class="profile"><div class="avatar you">Y</div><div><strong>You</strong><small>Online now</small></div><span class="more">···</span></div><p>Made for the two of you <span>♡</span></p></div>
+      </aside>
+
+      <section class="chat-panel">
+        <header class="chat-header">
+          <div class="person"><div class="avatar partner">A</div><div><h1>Amara <span class="verified">✦</span></h1><p><span class="status-dot"></span><span id="connectionText">Connected · private room</span></p></div></div>
+          <div class="header-actions"><button class="icon-btn" id="copyInvite" aria-label="Copy private invite">↗</button><button class="icon-btn" aria-label="Search messages">⌕</button><button class="icon-btn" aria-label="More options">···</button></div>
+        </header>
+        <div class="safety-strip"><span>⌁</span><span>Messages stay in this browser and sync between open tabs.</span><button id="clearChat">Clear</button></div>
+
+        <div class="messages" id="messages" aria-live="polite"></div>
+        <div class="typing" id="typing" hidden><span></span><span></span><span></span> Amara is typing…</div>
+        <form class="composer" id="composer">
+          <button type="button" class="attach-btn" aria-label="Attach a file">+</button>
+          <input id="messageInput" autocomplete="off" placeholder="Write something only we understand…" aria-label="Message" />
+          <button type="button" class="emoji-btn" id="emojiBtn" aria-label="Add a heart">♡</button>
+          <button class="send-btn" type="submit" aria-label="Send message">↑</button>
+        </form>
+        <p class="composer-hint">Enter to send <span>·</span> Your little corner of the internet</p>
+      </section>
+
+      <aside class="details" aria-label="Room details">
+        <div class="details-heading"><span>ROOM DETAILS</span><button aria-label="Close details">×</button></div>
+        <div class="room-art"><div class="orb orb-one"></div><div class="orb orb-two"></div><span>☼</span></div>
+        <h2>Our little corner</h2><p class="room-subtitle">A quiet place for the things<br />that are just ours.</p>
+        <div class="detail-list"><div><span class="detail-icon">◒</span><span>Room created<strong>12 October 2024</strong></span></div><div><span class="detail-icon">⌁</span><span>Privacy mode<strong>On · local only</strong></span></div><div><span class="detail-icon">♧</span><span>Shared memories<strong id="messageCount">0 messages</strong></span></div></div>
+        <div class="quote">“Wherever you are,<br /><em>that’s home.</em>”</div>
+        <button class="regenerate-action" id="regenerateInvite">Regenerate invite</button>
+      </aside>
+    </main>
+    <div class="toast" id="toast" role="status"></div>
+    <script src="app.js"></script>
+  </body>
+</html>
+

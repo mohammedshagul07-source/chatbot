@@ -5,10 +5,11 @@ const crypto = require('crypto');
 
 const PORT = Number(process.env.PORT) || 4173;
 const HOST = process.env.HOST || '0.0.0.0';
+const PUBLIC_ORIGIN = process.env.RENDER_EXTERNAL_URL || `http://localhost:${PORT}`;
 const root = __dirname;
 const rooms = new Map();
 const subscribers = new Map();
-let inviteToken = crypto.randomBytes(32).toString('hex');
+let inviteToken = process.env.INVITE_TOKEN || crypto.randomBytes(32).toString('hex');
 
 const starterMessages = [
   { id: 'starter-1', sender: 'partner', text: 'Hey you ♡ I made us a little corner of the internet.', time: '9:41 PM' },
@@ -22,7 +23,7 @@ function roomMessages(room) {
 }
 
 function writeInviteLink() {
-  fs.writeFileSync(path.join(root, 'invite-link.txt'), `http://localhost:${PORT}/#invite=${inviteToken}\n`, 'utf8');
+  fs.writeFileSync(path.join(root, 'invite-link.txt'), `${PUBLIC_ORIGIN}/#invite=${inviteToken}\n`, 'utf8');
 }
 
 function isAuthorized(req, url) {
@@ -99,7 +100,7 @@ const server = http.createServer(async (req, res) => {
     subscribers.forEach(list => list.forEach(listener => listener.end()));
     subscribers.clear();
     writeInviteLink();
-    return sendJson(res, 200, { link: `http://localhost:${PORT}/#invite=${inviteToken}`, token: inviteToken });
+    return sendJson(res, 200, { link: `${PUBLIC_ORIGIN}/#invite=${inviteToken}`, token: inviteToken });
   }
 
   if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res, 405, { error: 'Method not allowed.' });
@@ -112,5 +113,9 @@ const server = http.createServer(async (req, res) => {
 });
 
 writeInviteLink();
-server.listen(PORT, HOST, () => console.log(`Hushline is running at http://localhost:${PORT}`));
+server.listen(PORT, HOST, () => {
+  writeInviteLink();
+  console.log(`Hushline is running at ${PUBLIC_ORIGIN}`);
+  console.log(`Private invite link: ${PUBLIC_ORIGIN}/#invite=${inviteToken}`);
+});
 

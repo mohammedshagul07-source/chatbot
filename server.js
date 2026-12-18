@@ -11,6 +11,8 @@ const backupFile = path.join(root, 'chat-backup.json');
 const rooms = loadBackups();
 const subscribers = new Map();
 const sessions = new Map();
+const accessAttempts = new Map();
+const messageAttempts = new Map();
 let sharedPasswordHash = process.env.ROOM_PASSWORD_HASH || null;
 const personalPasswordHashes = new Map();
 let inviteToken = process.env.INVITE_TOKEN || crypto.randomBytes(32).toString('hex');
@@ -77,9 +79,26 @@ function getSession(req, url) {
   return session;
 }
 
+function clientKey(req) { return String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown').split(',')[0].trim(); }
+function withinRateLimit(store, key, max, windowMs) {
+  const now = Date.now();
+  const recent = (store.get(key) || []).filter(time => now - time < windowMs);
+  if (recent.length >= max) { store.set(key, recent); return false; }
+  recent.push(now); store.set(key, recent); return true;
+}
+
+const securityHeaders = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+  'Content-Security-Policy': "default-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; script-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self';",
+  'X-Robots-Tag': 'noindex, nofollow'
+};
+
 function sendJson(res, status, body) {
   const data = JSON.stringify(body);
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
+  res.writeHead(status, { ...securityHeaders, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
   res.end(data);
 }
 
@@ -106,16 +125,17 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const room = (url.searchParams.get('room') || 'our-little-corner').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48) || 'our-little-corner';
 
-  if (req.method === 'OPTIONS') { res.writeHead(204, { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Invite-Token, X-Session-Token' }); return res.end(); }
+  if (req.method === 'OPTIONS') { res.writeHead(204, { ...securityHeaders, 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Invite-Token, X-Session-Token' }); return res.end(); }
   if (req.method === 'HEAD') {
     if (url.pathname === '/api/health' || url.pathname === '/api/room' || url.pathname === '/api/events') {
-      res.writeHead(200, { 'Content-Type': url.pathname === '/api/events' ? 'text/event-stream; charset=utf-8' : 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.writeHead(200, { ...securityHeaders, 'Content-Type': url.pathname === '/api/events' ? 'text/event-stream; charset=utf-8' : 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       return res.end();
     }
   }
   if (req.method === 'GET' && url.pathname === '/api/health') return sendJson(res, 200, { ok: true, room });
   if (req.method === 'POST' && url.pathname === '/api/auth/access') {
     if (!hasValidInvite(req, url)) return sendJson(res, 401, { error: 'A valid private invite is required.' });
+    if (!withinRateLimit(accessAttempts, clientKey(req), 10, 10 * 60 * 1000)) return sendJson(res, 429, { error: 'Too many password attempts. Try again later.' });
     try {
       const input = await bodyJson(req);
       const role = input.role === 'partner' ? 'partner' : 'you';
@@ -144,7 +164,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (req.method === 'GET' && url.pathname === '/api/events') {
     if (!getSession(req, url)) return sendJson(res, 401, { error: 'A valid signed-in session is required.' });
-    res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'Access-Control-Allow-Origin': '*' });
+    res.writeHead(200, { ...securityHeaders, 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'Access-Control-Allow-Origin': '*' });
     res.write(': connected\n\n');
     if (!subscribers.has(room)) subscribers.set(room, []);
     subscribers.get(room).push(res);
@@ -155,6 +175,7 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'POST' && url.pathname === '/api/messages') {
     const session = getSession(req, url);
     if (!session) return sendJson(res, 401, { error: 'A valid signed-in session is required.' });
+    if (!withinRateLimit(messageAttempts, sessionToken(req, url), 60, 60 * 1000)) return sendJson(res, 429, { error: 'Message limit reached. Try again in a minute.' });
     try {
       const input = await bodyJson(req);
       const text = String(input.text || '').trim().slice(0, 2000);
@@ -180,7 +201,7 @@ const server = http.createServer(async (req, res) => {
   const requested = url.pathname === '/' ? '/index.html' : url.pathname;
   const file = path.resolve(root, `.${requested}`);
   if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return sendJson(res, 404, { error: 'Not found.' });
-  res.writeHead(200, { 'Content-Type': contentType(file), 'Cache-Control': 'no-cache' });
+  res.writeHead(200, { ...securityHeaders, 'Content-Type': contentType(file), 'Cache-Control': 'no-cache' });
   if (req.method === 'HEAD') return res.end();
   fs.createReadStream(file).pipe(res);
 });

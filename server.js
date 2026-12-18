@@ -7,7 +7,8 @@ const PORT = Number(process.env.PORT) || 4173;
 const HOST = process.env.HOST || '0.0.0.0';
 const PUBLIC_ORIGIN = process.env.RENDER_EXTERNAL_URL || `http://localhost:${PORT}`;
 const root = __dirname;
-const rooms = new Map();
+const backupFile = path.join(root, 'chat-backup.json');
+const rooms = loadBackups();
 const subscribers = new Map();
 const sessions = new Map();
 let sharedPasswordHash = process.env.ROOM_PASSWORD_HASH || null;
@@ -20,8 +21,23 @@ const starterMessages = [
   { id: 'starter-3', sender: 'partner', text: 'That’s exactly what I wanted. No noise, just us.', time: '9:43 PM' }
 ];
 
+function loadBackups() {
+  try {
+    const saved = JSON.parse(fs.readFileSync(backupFile, 'utf8'));
+    return new Map(Object.entries(saved).filter(([, messages]) => Array.isArray(messages)));
+  } catch { return new Map(); }
+}
+
+function persistBackups() {
+  try {
+    const tempFile = `${backupFile}.tmp`;
+    fs.writeFileSync(tempFile, JSON.stringify(Object.fromEntries(rooms), null, 2), 'utf8');
+    fs.renameSync(tempFile, backupFile);
+  } catch (error) { console.warn('Could not persist chat backup:', error.message); }
+}
+
 function roomMessages(room) {
-  if (!rooms.has(room)) rooms.set(room, starterMessages.map(message => ({ ...message })));
+  if (!rooms.has(room)) { rooms.set(room, starterMessages.map(message => ({ ...message }))); persistBackups(); }
   return rooms.get(room);
 }
 
@@ -120,6 +136,12 @@ const server = http.createServer(async (req, res) => {
     if (!getSession(req, url)) return sendJson(res, 401, { error: 'A valid signed-in session is required.' });
     return sendJson(res, 200, { room, messages: roomMessages(room) });
   }
+  if (req.method === 'GET' && url.pathname === '/api/backup') {
+    if (!getSession(req, url)) return sendJson(res, 401, { error: 'A valid signed-in session is required.' });
+    const data = JSON.stringify({ room, exportedAt: new Date().toISOString(), messages: roomMessages(room) }, null, 2);
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': `attachment; filename="hushline-${room}-backup.json"`, 'Cache-Control': 'no-store' });
+    return res.end(data);
+  }
   if (req.method === 'GET' && url.pathname === '/api/events') {
     if (!getSession(req, url)) return sendJson(res, 401, { error: 'A valid signed-in session is required.' });
     res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'Access-Control-Allow-Origin': '*' });
@@ -139,6 +161,7 @@ const server = http.createServer(async (req, res) => {
       if (!text) return sendJson(res, 400, { error: 'Message cannot be empty.' });
       const message = { id: crypto.randomUUID(), sender: session.role, text, time: new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) };
       roomMessages(room).push(message);
+      persistBackups();
       broadcast(room, message);
       return sendJson(res, 201, { message });
     } catch { return sendJson(res, 400, { error: 'Invalid message.' }); }

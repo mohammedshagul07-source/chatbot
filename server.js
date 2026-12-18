@@ -10,11 +10,13 @@ const root = __dirname;
 const backupFile = path.join(root, 'chat-backup.json');
 const rooms = loadBackups();
 const subscribers = new Map();
+const presence = new Map();
 const sessions = new Map();
 const accessAttempts = new Map();
 const messageAttempts = new Map();
 let sharedPasswordHash = process.env.ROOM_PASSWORD_HASH || null;
 const personalPasswordHashes = new Map();
+const ACTIVE_WINDOW_MS = 75 * 1000;
 let inviteToken = process.env.INVITE_TOKEN || crypto.randomBytes(32).toString('hex');
 
 const starterMessages = [
@@ -105,7 +107,43 @@ function sendJson(res, status, body) {
 function broadcast(room, message) {
   const listeners = subscribers.get(room) || [];
   const packet = `data: ${JSON.stringify(message)}\n\n`;
-  listeners.forEach(res => res.write(packet));
+  listeners.forEach(listener => listener.res.write(packet));
+}
+
+function roomPresence(room) { if (!presence.has(room)) presence.set(room, new Map()); return presence.get(room); }
+function presenceSnapshot(room) {
+  const now = Date.now();
+  const roomState = roomPresence(room);
+  return ['you', 'partner'].reduce((result, role) => {
+    const state = roomState.get(role);
+    result[role] = !state || state.connections < 1 ? { status: 'offline' } : { status: now - state.activeAt <= ACTIVE_WINDOW_MS ? 'active' : 'online' };
+    return result;
+  }, {});
+}
+function broadcastPresence(room) {
+  const packet = `event: presence\ndata: ${JSON.stringify(presenceSnapshot(room))}\n\n`;
+  (subscribers.get(room) || []).forEach(listener => listener.res.write(packet));
+}
+function markPresence(room, role) {
+  const roomState = roomPresence(room);
+  const state = roomState.get(role) || { connections: 0, activeAt: 0 };
+  state.activeAt = Date.now();
+  roomState.set(role, state);
+  broadcastPresence(room);
+}
+function addPresenceConnection(room, role) {
+  const roomState = roomPresence(room);
+  const state = roomState.get(role) || { connections: 0, activeAt: 0 };
+  state.connections += 1;
+  state.activeAt = Date.now();
+  roomState.set(role, state);
+  broadcastPresence(room);
+}
+function removePresenceConnection(room, role) {
+  const roomState = roomPresence(room);
+  const state = roomState.get(role);
+  if (state) { state.connections = Math.max(0, state.connections - 1); roomState.set(role, state); }
+  broadcastPresence(room);
 }
 
 function bodyJson(req) {
@@ -154,7 +192,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (req.method === 'GET' && url.pathname === '/api/room') {
     if (!getSession(req, url)) return sendJson(res, 401, { error: 'A valid signed-in session is required.' });
-    return sendJson(res, 200, { room, messages: roomMessages(room) });
+    return sendJson(res, 200, { room, messages: roomMessages(room), presence: presenceSnapshot(room) });
   }
   if (req.method === 'GET' && url.pathname === '/api/backup') {
     if (!getSession(req, url)) return sendJson(res, 401, { error: 'A valid signed-in session is required.' });
@@ -163,14 +201,25 @@ const server = http.createServer(async (req, res) => {
     return res.end(data);
   }
   if (req.method === 'GET' && url.pathname === '/api/events') {
-    if (!getSession(req, url)) return sendJson(res, 401, { error: 'A valid signed-in session is required.' });
+    const session = getSession(req, url);
+    if (!session) return sendJson(res, 401, { error: 'A valid signed-in session is required.' });
     res.writeHead(200, { ...securityHeaders, 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'Access-Control-Allow-Origin': '*' });
     res.write(': connected\n\n');
     if (!subscribers.has(room)) subscribers.set(room, []);
-    subscribers.get(room).push(res);
-    const cleanup = () => { const list = subscribers.get(room) || []; subscribers.set(room, list.filter(listener => listener !== res)); };
+    const listener = { res, role: session.role };
+    subscribers.get(room).push(listener);
+    addPresenceConnection(room, session.role);
+    res.write(`event: presence\ndata: ${JSON.stringify(presenceSnapshot(room))}\n\n`);
+    const cleanup = () => { const list = subscribers.get(room) || []; subscribers.set(room, list.filter(item => item !== listener)); removePresenceConnection(room, session.role); };
     req.on('close', cleanup);
     return;
+  }
+  if (req.method === 'POST' && url.pathname === '/api/presence') {
+    const session = getSession(req, url);
+    if (!session) return sendJson(res, 401, { error: 'A valid signed-in session is required.' });
+    markPresence(room, session.role);
+    res.writeHead(204, { ...securityHeaders, 'Cache-Control': 'no-store' });
+    return res.end();
   }
   if (req.method === 'POST' && url.pathname === '/api/messages') {
     const session = getSession(req, url);
@@ -191,7 +240,7 @@ const server = http.createServer(async (req, res) => {
     if (!getSession(req, url)) return sendJson(res, 401, { error: 'A valid signed-in session is required.' });
     inviteToken = crypto.randomBytes(32).toString('hex');
     sessions.clear();
-    subscribers.forEach(list => list.forEach(listener => listener.end()));
+    subscribers.forEach(list => list.forEach(listener => listener.res.end()));
     subscribers.clear();
     writeInviteLink();
     return sendJson(res, 200, { link: `${PUBLIC_ORIGIN}/#invite=${inviteToken}`, token: inviteToken });

@@ -29,10 +29,19 @@ let realtime = false;
 let eventSource = null;
 let filterText = '';
 let unreadCount = 0;
+let presenceState = { you: { status: 'offline' }, partner: { status: 'offline' } };
+let presenceTimer = null;
+let lastPresencePulse = 0;
 
 function loadMessages(){ try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || defaultMessages; } catch { return defaultMessages; } }
 function save(){ localStorage.setItem(STORAGE_KEY, JSON.stringify(messages)); }
 function authHeaders(extra={}){ return sessionToken ? {...extra, Authorization:`Bearer ${sessionToken}`} : extra; }
+function statusLabel(status){ return status === 'active' ? 'Active now' : status === 'online' ? 'Online' : 'Offline'; }
+function renderPresence(){ const myStatus=presenceState[currentRole]?.status||'offline'; const partnerRole=currentRole==='partner'?'you':'partner'; const partnerStatus=presenceState[partnerRole]?.status||'offline'; document.querySelector('#profileStatus').textContent=statusLabel(myStatus); document.querySelector('#connectionText').textContent=statusLabel(partnerStatus); document.querySelector('.status-dot').className=`status-dot ${partnerStatus}`; }
+function applyPresence(next){ presenceState=next||presenceState; renderPresence(); }
+async function pulsePresence(){ if(!realtime || !sessionToken) return; lastPresencePulse=Date.now(); await fetch(`/api/presence?room=${encodeURIComponent(ROOM_ID)}`,{method:'POST',headers:authHeaders()}).catch(()=>{}); }
+function startPresence(){ clearInterval(presenceTimer); pulsePresence(); presenceTimer=setInterval(pulsePresence,30000); }
+function stopPresence(){ clearInterval(presenceTimer); presenceTimer=null; }
 function render(){
   const visibleMessages = filterText ? messages.filter(message => message.text.toLowerCase().includes(filterText.toLowerCase())) : messages;
   messagesEl.innerHTML = '<div class="day-label">TODAY · 17 DECEMBER</div>' + (visibleMessages.length ? visibleMessages.map(message => `
@@ -81,7 +90,7 @@ document.querySelector('#authHe').addEventListener('click',()=>selectAuthRole('y
 document.querySelector('#authHer').addEventListener('click',()=>selectAuthRole('partner'));
 selectAuthRole(selectedRole);
 function showGate(message){ accessMessage.textContent=message; accessGate.classList.add('visible'); document.body.classList.remove('app-ready','identity-ready'); }
-function logout(message='Enter the shared room password and your personal password.'){ sessionToken=''; sessionStorage.removeItem(SESSION_KEY); currentRole=''; localStorage.removeItem(IDENTITY_KEY); realtime=false; if(eventSource){eventSource.close();eventSource=null;} showGate(message); }
+function logout(message='Enter the shared room password and your personal password.'){ stopPresence(); sessionToken=''; sessionStorage.removeItem(SESSION_KEY); currentRole=''; localStorage.removeItem(IDENTITY_KEY); realtime=false; if(eventSource){eventSource.close();eventSource=null;} showGate(message); }
 async function authenticate(event){
   event.preventDefault();
   if(!INVITE_TOKEN){ showGate('This room opens only from a private invite link.'); return; }
@@ -101,7 +110,8 @@ async function authenticate(event){
 authForm.addEventListener('submit',authenticate);
 if(channel) channel.onmessage = event => { if(event.data?.type === 'message') { addMessage(event.data.message,true); showToast('New message received'); } };
 window.addEventListener('storage', event => { if(event.key === STORAGE_KEY) { messages=loadMessages(); render(); } });
-document.addEventListener('visibilitychange', () => { if(!document.hidden){ unreadCount=0; render(); } });
+document.addEventListener('visibilitychange', () => { if(!document.hidden){ unreadCount=0; render(); pulsePresence(); } });
+['pointerdown','keydown','touchstart'].forEach(eventName => window.addEventListener(eventName, () => { if(Date.now()-lastPresencePulse>20000) pulsePresence(); }, {passive:true}));
 document.querySelector('#switchIdentity').addEventListener('click',()=>{ logout('Choose He or Her, then enter both passwords.'); selectAuthRole(currentRole==='partner'?'you':'partner'); });
 function showToast(text){ toast.textContent=text; toast.classList.add('show'); setTimeout(()=>toast.classList.remove('show'),2200); }
 function finishAccess(){ accessGate.classList.remove('visible'); document.body.classList.add('app-ready','identity-ready'); renderIdentity(); }
@@ -110,10 +120,11 @@ async function openRoom(){
     const response = await fetch(`/api/room?room=${encodeURIComponent(ROOM_ID)}`,{headers:authHeaders()});
     if(response.status===401){ logout('Your session expired. Enter both passwords again.'); return false; }
     if(!response.ok) throw new Error('room unavailable');
-    const data = await response.json(); messages = data.messages || []; realtime = true; render(); finishAccess();
+    const data = await response.json(); messages = data.messages || []; realtime = true; applyPresence(data.presence); render(); finishAccess(); startPresence();
     if(typeof EventSource !== 'undefined') {
       eventSource = new EventSource(`/api/events?room=${encodeURIComponent(ROOM_ID)}&session=${encodeURIComponent(sessionToken)}`);
-      eventSource.onopen = () => { document.querySelector('#connectionText').textContent = 'Connected · private room'; };
+      eventSource.onopen = () => { pulsePresence(); };
+      eventSource.addEventListener('presence', event => { try { applyPresence(JSON.parse(event.data)); } catch {} });
       eventSource.onmessage = event => { try { addMessage(JSON.parse(event.data),true); showToast('New message received'); } catch {} };
       eventSource.onerror = async () => { const check = await fetch(`/api/room?room=${encodeURIComponent(ROOM_ID)}`,{headers:authHeaders()}).catch(() => null); if(check?.status === 401){ logout('Your session expired. Enter both passwords again.'); } else { document.querySelector('#connectionText').textContent = 'Reconnecting · private room'; } };
     }

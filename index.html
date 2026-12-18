@@ -20,7 +20,7 @@
           <div><strong>Private by design</strong><small>Nothing public. Just us.</small></div>
         </div>
         <nav>
-          <button class="nav-item active"><span>✦</span> Messages <b>2</b></button>
+          <button class="nav-item active"><span>✦</span> Messages <b id="messageBadge">0</b></button>
           <button class="nav-item"><span>◷</span> Saved notes</button>
           <button class="nav-item"><span>⚙</span> Settings</button>
         </nav>
@@ -30,8 +30,9 @@
       <section class="chat-panel">
         <header class="chat-header">
           <div class="person"><div class="avatar partner" id="partnerAvatar">HER</div><div><h1 id="partnerName">Her <span class="verified">✦</span></h1><p><span class="status-dot"></span><span id="connectionText">Connected · private room</span></p></div></div>
-          <div class="header-actions"><button class="icon-btn" id="copyInvite" aria-label="Copy private invite">↗</button><button class="icon-btn" aria-label="Search messages">⌕</button><button class="icon-btn" aria-label="More options">···</button></div>
+          <div class="header-actions"><button class="icon-btn" id="copyInvite" aria-label="Copy private invite">↗</button><button class="icon-btn" id="searchMessages" aria-label="Search messages">⌕</button><button class="icon-btn" aria-label="More options">···</button></div>
         </header>
+        <div class="search-bar" id="searchBar" hidden><input id="searchInput" type="search" placeholder="Search this room…" aria-label="Search this room" /><button id="closeSearch" type="button" aria-label="Close search">×</button></div>
         <div class="safety-strip"><span>⌁</span><span>Messages are shared only inside this private invite room.</span><button id="clearChat">Clear</button></div>
 
         <div class="messages" id="messages" aria-live="polite"></div>

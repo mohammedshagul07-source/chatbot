@@ -12,7 +12,7 @@
   </head>
   <body>
     <div class="access-gate" id="accessGate"><div class="access-card"><div class="access-mark">⌁</div><h1>Private room</h1><p id="accessMessage">This room opens only from a private invite link.</p><small>Ask the room owner for the complete link.</small></div></div>
-    <div class="identity-gate" id="identityGate"><div class="identity-card"><div class="access-mark">♡</div><h1>Who are you?</h1><p>Choose your name on this device so messages appear on the correct side for both people.</p><div class="identity-options"><button id="chooseYou" class="identity-option"><span class="avatar you">Y</span><span><strong>You</strong><small>Use the green side</small></span></button><button id="chooseAmara" class="identity-option"><span class="avatar partner">A</span><span><strong>Amara</strong><small>Use the purple side</small></span></button></div></div></div>
+    <div class="identity-gate" id="identityGate"><div class="identity-card"><div class="access-mark">♡</div><h1>Who are you?</h1><p>Choose your name on this device so messages appear on the correct side for both people.</p><div class="identity-options"><button id="chooseYou" class="identity-option"><span class="avatar you">HE</span><span><strong>He</strong><small>Use the green side</small></span></button><button id="chooseAmara" class="identity-option"><span class="avatar partner">HER</span><span><strong>Her</strong><small>Use the purple side</small></span></button></div></div></div>
     <main class="app-shell">
       <aside class="sidebar" aria-label="Hushline navigation">
         <div class="brand"><span class="brand-mark">h</span><span>hushline</span></div>
@@ -25,18 +25,18 @@
           <button class="nav-item"><span>◷</span> Saved notes</button>
           <button class="nav-item"><span>⚙</span> Settings</button>
         </nav>
-        <div class="sidebar-bottom"><div class="profile"><div class="avatar you" id="currentAvatar">Y</div><div><strong id="profileName">You</strong><small id="profileStatus">Online now</small></div><button class="identity-switch" id="switchIdentity" type="button">Switch</button></div><p>Made for the two of you <span>♡</span></p></div>
+        <div class="sidebar-bottom"><div class="profile"><div class="avatar you" id="currentAvatar">HE</div><div><strong id="profileName">He</strong><small id="profileStatus">Online now</small></div><button class="identity-switch" id="switchIdentity" type="button">Switch</button></div><p>Made for the two of you <span>♡</span></p></div>
       </aside>
 
       <section class="chat-panel">
         <header class="chat-header">
-          <div class="person"><div class="avatar partner" id="partnerAvatar">A</div><div><h1 id="partnerName">Amara <span class="verified">✦</span></h1><p><span class="status-dot"></span><span id="connectionText">Connected · private room</span></p></div></div>
+          <div class="person"><div class="avatar partner" id="partnerAvatar">HER</div><div><h1 id="partnerName">Her <span class="verified">✦</span></h1><p><span class="status-dot"></span><span id="connectionText">Connected · private room</span></p></div></div>
           <div class="header-actions"><button class="icon-btn" id="copyInvite" aria-label="Copy private invite">↗</button><button class="icon-btn" aria-label="Search messages">⌕</button><button class="icon-btn" aria-label="More options">···</button></div>
         </header>
         <div class="safety-strip"><span>⌁</span><span>Messages are shared only inside this private invite room.</span><button id="clearChat">Clear</button></div>
 
         <div class="messages" id="messages" aria-live="polite"></div>
-        <div class="typing" id="typing" hidden><span></span><span></span><span></span> Amara is typing…</div>
+        <div class="typing" id="typing" hidden><span></span><span></span><span></span> Her is typing…</div>
         <form class="composer" id="composer">
           <button type="button" class="attach-btn" aria-label="Attach a file">+</button>
           <input id="messageInput" autocomplete="off" placeholder="Write something only we understand…" aria-label="Message" />

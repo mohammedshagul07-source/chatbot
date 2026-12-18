@@ -9,6 +9,7 @@ const messagesEl = document.querySelector('#messages');
 const input = document.querySelector('#messageInput');
 const form = document.querySelector('#composer');
 const count = document.querySelector('#messageCount');
+const messageBadge = document.querySelector('#messageBadge');
 const toast = document.querySelector('#toast');
 const accessGate = document.querySelector('#accessGate');
 const accessMessage = document.querySelector('#accessMessage');
@@ -26,22 +27,26 @@ let sessionToken = sessionStorage.getItem(SESSION_KEY) || '';
 let messages = loadMessages();
 let realtime = false;
 let eventSource = null;
+let filterText = '';
+let unreadCount = 0;
 
 function loadMessages(){ try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || defaultMessages; } catch { return defaultMessages; } }
 function save(){ localStorage.setItem(STORAGE_KEY, JSON.stringify(messages)); }
 function authHeaders(extra={}){ return sessionToken ? {...extra, Authorization:`Bearer ${sessionToken}`} : extra; }
 function render(){
-  messagesEl.innerHTML = '<div class="day-label">TODAY · 17 DECEMBER</div>' + messages.map(message => `
+  const visibleMessages = filterText ? messages.filter(message => message.text.toLowerCase().includes(filterText.toLowerCase())) : messages;
+  messagesEl.innerHTML = '<div class="day-label">TODAY · 17 DECEMBER</div>' + (visibleMessages.length ? visibleMessages.map(message => `
     <article class="message-row ${message.sender === currentRole ? 'mine' : ''}">
       ${message.sender !== currentRole ? `<div class="avatar ${message.sender === 'partner' ? 'partner' : 'you'} mini-avatar">${message.sender === 'partner' ? 'HER' : 'HE'}</div>` : ''}
       <div><div class="bubble">${escapeHtml(message.text)}</div><div class="meta">${message.time}${message.sender === currentRole ? ' · Delivered' : ''}</div></div>
       ${message.reaction ? `<span class="reaction">${message.reaction}</span>` : ''}
-    </article>`).join('');
+    </article>`).join('') : '<div class="search-empty">No matching messages.</div>');
   count.textContent = `${messages.length} message${messages.length === 1 ? '' : 's'}`;
+  messageBadge.textContent = unreadCount ? unreadCount : '';
   messagesEl.scrollTop = messagesEl.scrollHeight;
 }
 function escapeHtml(value){ const div=document.createElement('div'); div.textContent=value; return div.innerHTML; }
-function addMessage(message){ if(messages.some(existing => existing.id === message.id)) return; messages.push(message); save(); render(); }
+function addMessage(message, incoming=false){ if(messages.some(existing => existing.id === message.id)) return; messages.push(message); save(); if(incoming && document.hidden) unreadCount += 1; render(); }
 async function send(text, broadcast=true){
   const clean=text.trim();
   if(!clean || !currentRole) return;
@@ -62,6 +67,9 @@ form.addEventListener('submit', event => { event.preventDefault(); send(input.va
 document.querySelector('#emojiBtn').addEventListener('click', () => { input.value += ' ♡'; input.focus(); });
 document.querySelector('#clearChat').addEventListener('click', () => { if(confirm('Clear this private room from this browser?')) { messages=[]; save(); render(); showToast('Room cleared on this device'); } });
 document.querySelector('#copyInvite').addEventListener('click', async () => { if(!INVITE_TOKEN) return showToast('Open Hushline with a private invite first'); const link = `${location.origin}${location.pathname}#invite=${INVITE_TOKEN}`; try { await navigator.clipboard.writeText(link); showToast('Private invite link copied'); } catch { showToast(link); } });
+document.querySelector('#searchMessages').addEventListener('click', () => { const bar=document.querySelector('#searchBar'); bar.hidden=false; document.querySelector('#searchInput').focus(); });
+document.querySelector('#closeSearch').addEventListener('click', () => { filterText=''; document.querySelector('#searchInput').value=''; document.querySelector('#searchBar').hidden=true; render(); });
+document.querySelector('#searchInput').addEventListener('input', event => { filterText=event.target.value.trim(); render(); });
 document.querySelector('#downloadBackup').addEventListener('click', async () => { try { const response=await fetch(`/api/backup?room=${encodeURIComponent(ROOM_ID)}`,{headers:authHeaders()}); if(response.status===401){ logout('Your session expired. Enter both passwords again.'); return; } if(!response.ok) throw new Error('backup failed'); const blob=await response.blob(); const link=document.createElement('a'); link.href=URL.createObjectURL(blob); link.download=`hushline-${ROOM_ID}-backup.json`; document.body.appendChild(link); link.click(); link.remove(); setTimeout(()=>URL.revokeObjectURL(link.href),1000); showToast('Chat backup downloaded'); } catch { showToast('Could not download the chat backup'); } });
 document.querySelector('#regenerateInvite').addEventListener('click', async () => { if(!INVITE_TOKEN || !confirm('Regenerate the invite? The old link will stop working.')) return; try { const response=await fetch('/api/invite/regenerate',{method:'POST',headers:authHeaders()}); if(!response.ok) throw new Error('regenerate failed'); const result=await response.json(); location.hash=`invite=${result.token}`; location.reload(); } catch { showToast('Could not regenerate the invite'); } });
 
@@ -91,8 +99,9 @@ async function authenticate(event){
   finally { submit.disabled=false; }
 }
 authForm.addEventListener('submit',authenticate);
-if(channel) channel.onmessage = event => { if(event.data?.type === 'message') { addMessage(event.data.message); showToast('New message received'); } };
+if(channel) channel.onmessage = event => { if(event.data?.type === 'message') { addMessage(event.data.message,true); showToast('New message received'); } };
 window.addEventListener('storage', event => { if(event.key === STORAGE_KEY) { messages=loadMessages(); render(); } });
+document.addEventListener('visibilitychange', () => { if(!document.hidden){ unreadCount=0; render(); } });
 document.querySelector('#switchIdentity').addEventListener('click',()=>{ logout('Choose He or Her, then enter both passwords.'); selectAuthRole(currentRole==='partner'?'you':'partner'); });
 function showToast(text){ toast.textContent=text; toast.classList.add('show'); setTimeout(()=>toast.classList.remove('show'),2200); }
 function finishAccess(){ accessGate.classList.remove('visible'); document.body.classList.add('app-ready','identity-ready'); renderIdentity(); }
@@ -105,7 +114,7 @@ async function openRoom(){
     if(typeof EventSource !== 'undefined') {
       eventSource = new EventSource(`/api/events?room=${encodeURIComponent(ROOM_ID)}&session=${encodeURIComponent(sessionToken)}`);
       eventSource.onopen = () => { document.querySelector('#connectionText').textContent = 'Connected · private room'; };
-      eventSource.onmessage = event => { try { addMessage(JSON.parse(event.data)); showToast('New message received'); } catch {} };
+      eventSource.onmessage = event => { try { addMessage(JSON.parse(event.data),true); showToast('New message received'); } catch {} };
       eventSource.onerror = async () => { const check = await fetch(`/api/room?room=${encodeURIComponent(ROOM_ID)}`,{headers:authHeaders()}).catch(() => null); if(check?.status === 401){ logout('Your session expired. Enter both passwords again.'); } else { document.querySelector('#connectionText').textContent = 'Reconnecting · private room'; } };
     }
     return true;

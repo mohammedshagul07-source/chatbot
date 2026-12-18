@@ -12,5 +12,5 @@ For a local UI demo without the server, open `index.html?demo=1`. Demo messages 
 
 ## Important privacy note
 
-The included server enables realtime messaging for devices that can reach the same server. It keeps messages in memory, so restarting the server clears the server copy. The invite link is bearer access: anyone who obtains the complete link can enter. It is not end-to-end encryption. For true private use over the internet, the next step is hosting it behind HTTPS with authentication and a durable encrypted database.
+The included server enables realtime messaging for devices that can reach the same server. The website now asks for two password layers: one shared room password, plus a separate personal password for He or Her. Passwords are stored as one-way scrypt hashes and signed sessions expire after 12 hours. The first shared password is created in memory the first time the room is opened; configure `ROOM_PASSWORD_HASH` in the host environment if you need it to survive a server restart. The invite link is still bearer access, so anyone who obtains the complete link can attempt the password screen. Messages remain in memory and are not end-to-end encrypted, so use this for personal low-risk chat rather than passwords, financial details, or other highly sensitive information.
 

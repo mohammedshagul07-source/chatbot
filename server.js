@@ -9,6 +9,9 @@ const PUBLIC_ORIGIN = process.env.RENDER_EXTERNAL_URL || `http://localhost:${POR
 const root = __dirname;
 const rooms = new Map();
 const subscribers = new Map();
+const sessions = new Map();
+let sharedPasswordHash = process.env.ROOM_PASSWORD_HASH || null;
+const personalPasswordHashes = new Map();
 let inviteToken = process.env.INVITE_TOKEN || crypto.randomBytes(32).toString('hex');
 
 const starterMessages = [
@@ -26,9 +29,36 @@ function writeInviteLink() {
   fs.writeFileSync(path.join(root, 'invite-link.txt'), `${PUBLIC_ORIGIN}/#invite=${inviteToken}\n`, 'utf8');
 }
 
-function isAuthorized(req, url) {
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const digest = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `${salt}:${digest}`;
+}
+
+function verifyPassword(password, encoded) {
+  try {
+    const [salt, expectedHex] = String(encoded).split(':');
+    const actual = crypto.scryptSync(password, salt, 64);
+    const expected = Buffer.from(expectedHex, 'hex');
+    return expected.length === actual.length && crypto.timingSafeEqual(actual, expected);
+  } catch { return false; }
+}
+
+function hasValidInvite(req, url) {
   const supplied = req.headers['x-invite-token'] || url.searchParams.get('invite');
   return typeof supplied === 'string' && supplied.length === inviteToken.length && crypto.timingSafeEqual(Buffer.from(supplied), Buffer.from(inviteToken));
+}
+
+function sessionToken(req, url) {
+  const authorization = req.headers.authorization || '';
+  return authorization.startsWith('Bearer ') ? authorization.slice(7) : (req.headers['x-session-token'] || url.searchParams.get('session') || '');
+}
+
+function getSession(req, url) {
+  const token = sessionToken(req, url);
+  const session = sessions.get(token);
+  if (!session || session.expiresAt < Date.now()) { sessions.delete(token); return null; }
+  return session;
 }
 
 function sendJson(res, status, body) {
@@ -60,7 +90,7 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const room = (url.searchParams.get('room') || 'our-little-corner').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48) || 'our-little-corner';
 
-  if (req.method === 'OPTIONS') { res.writeHead(204, { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type' }); return res.end(); }
+  if (req.method === 'OPTIONS') { res.writeHead(204, { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Invite-Token, X-Session-Token' }); return res.end(); }
   if (req.method === 'HEAD') {
     if (url.pathname === '/api/health' || url.pathname === '/api/room' || url.pathname === '/api/events') {
       res.writeHead(200, { 'Content-Type': url.pathname === '/api/events' ? 'text/event-stream; charset=utf-8' : 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -68,12 +98,30 @@ const server = http.createServer(async (req, res) => {
     }
   }
   if (req.method === 'GET' && url.pathname === '/api/health') return sendJson(res, 200, { ok: true, room });
+  if (req.method === 'POST' && url.pathname === '/api/auth/access') {
+    if (!hasValidInvite(req, url)) return sendJson(res, 401, { error: 'A valid private invite is required.' });
+    try {
+      const input = await bodyJson(req);
+      const role = input.role === 'partner' ? 'partner' : 'you';
+      const roomPassword = String(input.roomPassword || '');
+      const personalPassword = String(input.personalPassword || '');
+      if (roomPassword.length < 8 || personalPassword.length < 8) return sendJson(res, 400, { error: 'Both passwords must be at least 8 characters.' });
+      if (!sharedPasswordHash) sharedPasswordHash = hashPassword(roomPassword);
+      else if (!verifyPassword(roomPassword, sharedPasswordHash)) return sendJson(res, 401, { error: 'The shared room password is incorrect.' });
+      if (personalPasswordHashes.has(role)) {
+        if (!verifyPassword(personalPassword, personalPasswordHashes.get(role))) return sendJson(res, 401, { error: 'The personal password is incorrect for this side.' });
+      } else personalPasswordHashes.set(role, hashPassword(personalPassword));
+      const token = crypto.randomBytes(32).toString('hex');
+      sessions.set(token, { role, expiresAt: Date.now() + 12 * 60 * 60 * 1000 });
+      return sendJson(res, 200, { sessionToken: token, role });
+    } catch { return sendJson(res, 400, { error: 'Invalid password request.' }); }
+  }
   if (req.method === 'GET' && url.pathname === '/api/room') {
-    if (!isAuthorized(req, url)) return sendJson(res, 401, { error: 'A valid private invite is required.' });
+    if (!getSession(req, url)) return sendJson(res, 401, { error: 'A valid signed-in session is required.' });
     return sendJson(res, 200, { room, messages: roomMessages(room) });
   }
   if (req.method === 'GET' && url.pathname === '/api/events') {
-    if (!isAuthorized(req, url)) return sendJson(res, 401, { error: 'A valid private invite is required.' });
+    if (!getSession(req, url)) return sendJson(res, 401, { error: 'A valid signed-in session is required.' });
     res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'Access-Control-Allow-Origin': '*' });
     res.write(': connected\n\n');
     if (!subscribers.has(room)) subscribers.set(room, []);
@@ -83,21 +131,22 @@ const server = http.createServer(async (req, res) => {
     return;
   }
   if (req.method === 'POST' && url.pathname === '/api/messages') {
-    if (!isAuthorized(req, url)) return sendJson(res, 401, { error: 'A valid private invite is required.' });
+    const session = getSession(req, url);
+    if (!session) return sendJson(res, 401, { error: 'A valid signed-in session is required.' });
     try {
       const input = await bodyJson(req);
       const text = String(input.text || '').trim().slice(0, 2000);
       if (!text) return sendJson(res, 400, { error: 'Message cannot be empty.' });
-      const sender = input.sender === 'partner' ? 'partner' : 'you';
-      const message = { id: crypto.randomUUID(), sender, text, time: new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) };
+      const message = { id: crypto.randomUUID(), sender: session.role, text, time: new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) };
       roomMessages(room).push(message);
       broadcast(room, message);
       return sendJson(res, 201, { message });
     } catch { return sendJson(res, 400, { error: 'Invalid message.' }); }
   }
   if (req.method === 'POST' && url.pathname === '/api/invite/regenerate') {
-    if (!isAuthorized(req, url)) return sendJson(res, 401, { error: 'A valid private invite is required.' });
+    if (!getSession(req, url)) return sendJson(res, 401, { error: 'A valid signed-in session is required.' });
     inviteToken = crypto.randomBytes(32).toString('hex');
+    sessions.clear();
     subscribers.forEach(list => list.forEach(listener => listener.end()));
     subscribers.clear();
     writeInviteLink();
